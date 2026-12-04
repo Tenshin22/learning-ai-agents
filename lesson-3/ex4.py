@@ -30,7 +30,7 @@ WEATHER_FIELDS = (
     ("wind_speed_ms", "Скорость ветра", "м/с"),
 )
 
-
+# Непонятно зачем
 def _format_number(value: float) -> str:
     """Печатает 4.0 как «4», а -0.1 оставляет как «-0.1»."""
     if value == 0:

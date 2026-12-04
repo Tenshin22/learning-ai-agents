@@ -1,0 +1,10 @@
+set dotenv-load := true
+
+chat:
+    uv run lesson-4/main.py
+
+hv:
+    uv run lesson-4/homework.py
+
+nw:
+   uv run lesson-4/main_2.py
