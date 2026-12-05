@@ -6,5 +6,5 @@ chat:
 hv:
     uv run lesson-4/homework.py
 
-nw:
+new:
    uv run lesson-4/main_2.py

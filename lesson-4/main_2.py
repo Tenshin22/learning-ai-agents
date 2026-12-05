@@ -1,29 +1,55 @@
+import os
 from datetime import datetime
 from openai import OpenAI
-import os
+from tracer import Tracer
+import netcheck
+import re
 
-os.environ["OPENAI_LOG"] = "debug" 
+tracer = Tracer("trace.json")
 
-# Подключаемся к DeepSeek (указываем свой API-ключ и адрес сервера)
-client = OpenAI(api_key=os.environ["NEURALDEEP_API_TOKEN"], base_url="https://api.neuraldeep.ru/v1")
+client = tracer.wrap(
+    netcheck.wrap(
+        OpenAI(
+            api_key=os.environ["NEURALDEEP_API_TOKEN"],
+            base_url="https://api.neuraldeep.ru/v1",
+        )
+    )
+)
 
 
 # --- ШАГ 1. Создаём две обычные функции (наши инструменты) ---
 
 
+@tracer.tool
 def get_time():
-    # Узнаём текущее время на компьютере и превращаем его в обычный текст
     return str(datetime.now())
 
 
+@tracer.tool
 def calc(math_text):
-    # eval() берёт строку вроде "15 * 4" и считает её как калькулятор
     return str(eval(math_text))
 
 
+# унификация операторов до фильтрации (× ÷ − ^ eval не ест, ^ это ещё и XOR!)
+_TRANSLATE = str.maketrans({"×": "*", "÷": "/", "−": "-", "–": "-", "^": "**"})
+
+# непрерывный кусок допустимых символов: цифры, скобки, арифметика, пробелы
+_EXPR = re.compile(r"\s*([\d(+\-][\d+\-*/().%\s]*)")
+
+
+def extract_calc_expr(text: str) -> str | None:
+    """Находит CALC, отрезает всё до него и его, возвращает выражение для eval."""
+    m = re.search(r"CALC", text, re.IGNORECASE)
+    if not m:
+        return ""
+    tail = text[m.end():].translate(_TRANSLATE)
+    m2 = _EXPR.match(tail)          # берём до первой чужой буквы/мусора
+    if not m2:
+        return ""
+    return m2.group(1).strip()
+
 # --- ШАГ 2. Пишем инструкцию для нейросети ---
 
-# Объясняем модели, какие кодовые слова она может использовать вместо обычного ответа
 prompt = """
 У тебя есть 2 команды:
 1) Чтобы узнать время, напиши только слово: TIME
@@ -32,45 +58,40 @@ prompt = """
 Если команды не нужны, просто отвечай пользователю обычным текстом.
 """
 
-# Список messages — это вся история переписки, которую мы отправляем нейросети
 messages = [
-    {"role": "system", "content": prompt},  # системная инструкция для ИИ
-    {"role": "user", "content": "Который час и сколько будет 15 * 4?"},  # вопрос человека
+    {"role": "system", "content": prompt},
+    {"role": "user", "content": "Который час и сколько будет 15 * 4?"},
 ]
 
 
 # --- ШАГ 3. Запускаем цикл общения ---
 
-while True:
-    # Отправляем историю переписки в DeepSeek и ждём ответ
-    response = client.chat.completions.create(
-        model="qwen3.6-35b-a3b",
-        messages=messages,
-    )
+with tracer:
+    while True:
+        response = client.chat.completions.create(
+            model="qwen3.6-35b-a3b",
+            messages=messages,
+        )
 
-    # Достаём текст ответа нейросети из объекта response
-    reply = response.choices[0].message.content
-    print("ИИ ответил:", reply)
+        reply = response.choices[0].message.content
+        print("ИИ ответил:", reply)
 
-    # Проверяем, не попросила ли нейросеть запустить какой-нибудь инструмент
-    if "TIME" in reply:
-        # Модель написала TIME -> запускаем нашу функцию времени
-        result = get_time()
+        if "TIME" in reply and "CALC" in reply:
+            result_1 = get_time()
+            math_text = extract_calc_expr(reply)
+            result_2 = calc(math_text)
+            
+            result = result_1 + result_2
 
-    elif "CALC " in reply:
-        # Стираем "CALC " из ответа, чтобы остался только сам пример (например, "15 * 4")
-        math_text = reply.replace("CALC ", "")
-        # Передаём этот пример в нашу функцию-калькулятор
-        result = calc(math_text)
+        elif "TIME" in reply:
+            result = get_time()
 
-    else:
-        # Кодовых слов нет — значит, ИИ собрал все данные и дал финальный ответ человеку.
-        # Выходим из цикла!
-        break
+        elif "CALC " in reply:
+            math_text = reply.replace("CALC ", "")
+            result = calc(math_text)
 
-    # Запоминаем в истории диалога команду, которую прислал ИИ
-    messages.append({"role": "assistant", "content": reply})
+        else:
+            break
 
-    # Подкладываем результат работы нашей функции обратно в чат под видом сообщения,
-    # чтобы ИИ увидел цифры и продолжил решать задачу
-    messages.append({"role": "user", "content": "Результат: " + result})
+        messages.append({"role": "assistant", "content": reply})
+        messages.append({"role": "user", "content": "Результат: " + result})
