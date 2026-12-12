@@ -81,7 +81,7 @@ with tracer:
             math_text = extract_calc_expr(reply)
             result_2 = calc(math_text)
             
-            result = result_1 + result_2
+            result = f"{result_1}\n + {result_2}"
 
         elif "TIME" in reply:
             result = get_time()
