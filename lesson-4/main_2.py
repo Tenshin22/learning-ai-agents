@@ -87,7 +87,7 @@ with tracer:
             result = get_time()
 
         elif "CALC " in reply:
-            math_text = reply.replace("CALC ", "")
+            math_text = extract_calc_expr(reply)
             result = calc(math_text)
 
         else:
