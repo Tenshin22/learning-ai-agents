@@ -22,12 +22,18 @@ client = tracer.wrap(
 
 @tracer.tool
 def get_time():
-    return str(datetime.now())
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
 @tracer.tool
 def calc(math_text):
-    return str(eval(math_text))
+    if not math_text:
+        return "Ошибка: не найдено выражение после CALC"
+    try:
+        return str(eval(math_text))
+    except Exception as e:
+        return f"Ошибка вычисления: {e}"
+
 
 
 # унификация операторов до фильтрации (× ÷ − ^ eval не ест, ^ это ещё и XOR!)
@@ -63,11 +69,13 @@ messages = [
     {"role": "user", "content": "Который час и сколько будет 15 * 4?"},
 ]
 
-
+max_steps = 5
+carent_steps = 0
 # --- ШАГ 3. Запускаем цикл общения ---
 
 with tracer:
-    while True:
+    while carent_steps <= max_steps:
+        carent_steps += 1
         response = client.chat.completions.create(
             model="qwen3.6-35b-a3b",
             messages=messages,

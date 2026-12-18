@@ -2,13 +2,37 @@ import functools
 import json
 import time
 from datetime import datetime
+from pathlib import Path
 
 
 class Tracer:
     def __init__(self, filename="trace.json"):
-        self.filename = filename
+        self.filename = Path(filename)
         self.traces = []
         self.step = 0
+
+        # У каждой сессии свой файл, чтобы новые запуски не перезаписывали старые.
+        self.session_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        self.started_at = datetime.now().isoformat()
+        suffix = self.filename.suffix or ".json"
+        self.session_file = self.filename.with_name(
+            f"{self.filename.stem}_{self.session_id}{suffix}"
+        )
+        self.session_error = None
+
+    def save(self):
+        """Сохраняет текущую сессию в отдельный JSON-файл."""
+        self.session_file.parent.mkdir(parents=True, exist_ok=True)
+        session = {
+            "session_id": self.session_id,
+            "started_at": self.started_at,
+            "ended_at": datetime.now().isoformat(),
+            "error": self.session_error,
+            "traces": self.traces,
+        }
+        with open(self.session_file, "w", encoding="utf-8") as f:
+            json.dump(session, f, ensure_ascii=False, indent=2)
+        return self.session_file
 
     def wrap(self, client):
         """Оборачивает client.chat.completions.create для автоматической записи."""
@@ -21,28 +45,37 @@ class Tracer:
             messages = kwargs.get("messages", [])
             messages_snapshot = [m.copy() for m in messages]
 
-            response = original_create(*args, **kwargs)
+            trace = {
+                "step": self.step,
+                "timestamp": datetime.now().isoformat(),
+                "duration_sec": None,
+                "request_messages": messages_snapshot,
+                "model_output": None,
+                "tools_called": [],
+                "error": None,
+                "raw_response": None,
+            }
+            self.traces.append(trace)
+
+            try:
+                response = original_create(*args, **kwargs)
+            except Exception as e:
+                trace["duration_sec"] = round(time.perf_counter() - t0, 3)
+                trace["error"] = f"{type(e).__name__}: {e}"
+                self.save()
+                raise
 
             duration = round(time.perf_counter() - t0, 3)
             msg = response.choices[0].message
-
-            self.traces.append(
-                {
-                    "step": self.step,
-                    "timestamp": datetime.now().isoformat(),
-                    "duration_sec": duration,
-                    "request_messages": messages_snapshot,
-                    "model_output": {
-                        "content": msg.content,
-                        "reasoning_content": getattr(msg, "reasoning_content", None),
-                        "finish_reason": response.choices[0].finish_reason,
-                        "usage": response.usage.model_dump() if response.usage else None,
-                    },
-                    "tools_called": [],
-                    "error": None,
-                    "raw_response": response.model_dump(),
-                }
-            )
+            trace["duration_sec"] = duration
+            trace["model_output"] = {
+                "content": msg.content,
+                "reasoning_content": getattr(msg, "reasoning_content", None),
+                "finish_reason": response.choices[0].finish_reason,
+                "usage": response.usage.model_dump() if response.usage else None,
+            }
+            trace["raw_response"] = response.model_dump()
+            self.save()
             return response
 
         client.chat.completions.create = traced_create
@@ -77,13 +110,11 @@ class Tracer:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        if exc_type is KeyboardInterrupt and self.traces:
-            self.traces[-1]["error"] = "Остановлено вручную (Ctrl+C)"
-        elif exc_type is not None and self.traces:
-            self.traces[-1]["error"] = f"{exc_type.__name__}: {exc_val}"
+        if exc_type is KeyboardInterrupt:
+            self.session_error = "Остановлено вручную (Ctrl+C)"
+        elif exc_type is not None:
+            self.session_error = f"{exc_type.__name__}: {exc_val}"
 
-        with open(self.filename, "w", encoding="utf-8") as f:
-            json.dump(self.traces, f, ensure_ascii=False, indent=2)
-
-        print(f"\n[Tracer] Сохранено шагов: {len(self.traces)} -> {self.filename}")
+        path = self.save()
+        print(f"\n[Tracer] Сессия {self.session_id}: сохранено шагов: {len(self.traces)} -> {path}")
         return False  # не прячем ошибку в консоли, если скрипт упал
