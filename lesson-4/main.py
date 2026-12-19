@@ -1,11 +1,14 @@
 import os
 
 from openai import OpenAI, OpenAIError
+from openai.types.chat import ChatCompletionMessageParam
 
+from settings import load_settings
 
-# Настройки нейросети
-MODEL = "qwen3.6-35b-a3b"
-SYSTEM_PROMPT = "Ты помощник."
+# Настройки нейросети берём из settings.json.
+settings = load_settings()
+MODEL = settings["model"]
+SYSTEM_PROMPT = settings["system_prompt"]
 
 # Создаём клиент для общения с NeuralDeep.
 # API-ключ загружается из .env через uv при запуске программы.
@@ -17,7 +20,7 @@ client = OpenAI(
 # История нашего диалога.
 # Это обычный список словарей, который хранится в оперативной памяти.
 # Первое сообщение задаёт поведение нейросети.
-messages = [
+messages: list[ChatCompletionMessageParam] = [
     {
         "role": "system",
         "content": SYSTEM_PROMPT,
@@ -59,8 +62,8 @@ while True:
         response = client.chat.completions.create(
             model=MODEL,
             messages=messages,
-            temperature=1.0,
-            max_tokens=2000,
+            temperature=settings["temperature"],
+            max_tokens=settings["max_tokens"],
         )
 
         # Получаем текст ответа нейросети.

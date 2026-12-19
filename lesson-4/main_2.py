@@ -1,10 +1,13 @@
 import os
 from datetime import datetime
 from openai import OpenAI
+from openai.types.chat import ChatCompletionMessageParam
 from tracer import Tracer
 import netcheck
 import re
+from settings import load_settings
 
+settings = load_settings()
 tracer = Tracer()
 
 client = tracer.wrap(
@@ -64,12 +67,12 @@ prompt = """
 Если команды не нужны, просто отвечай пользователю обычным текстом.
 """
 
-messages = [
+messages: list[ChatCompletionMessageParam] = [
     {"role": "system", "content": prompt},
     {"role": "user", "content": "Который час и сколько будет 15 * 4?"},
 ]
 
-max_steps = 5
+max_steps = settings["max_steps"]
 carent_steps = 0
 # --- ШАГ 3. Запускаем цикл общения ---
 
@@ -77,11 +80,13 @@ with tracer:
     while carent_steps <= max_steps:
         carent_steps += 1
         response = client.chat.completions.create(
-            model="qwen3.6-35b-a3b",
+            model=settings["model"],
             messages=messages,
+            temperature=settings["temperature"],
+            max_tokens=settings["max_tokens"],
         )
 
-        reply = response.choices[0].message.content
+        reply = response.choices[0].message.content or ""
         print("ИИ ответил:", reply)
 
         if "TIME" in reply and "CALC" in reply:
