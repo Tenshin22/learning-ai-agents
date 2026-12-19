@@ -5,7 +5,7 @@ from tracer import Tracer
 import netcheck
 import re
 
-tracer = Tracer("trace.json")
+tracer = Tracer()
 
 client = tracer.wrap(
     netcheck.wrap(

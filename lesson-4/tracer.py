@@ -1,23 +1,36 @@
 import functools
 import json
+import secrets
 import time
 from datetime import datetime
 from pathlib import Path
 
 
+# Папка для трассировок рядом с этим файлом (lesson-4/traces),
+# чтобы путь не зависел от текущей директории запуска.
+DEFAULT_TRACE_DIR = Path(__file__).resolve().parent / "traces"
+
+
 class Tracer:
-    def __init__(self, filename="trace.json"):
-        self.filename = Path(filename)
+    def __init__(self, trace_dir=DEFAULT_TRACE_DIR):
+        self.trace_dir = Path(trace_dir)
         self.traces = []
         self.step = 0
 
         # У каждой сессии свой файл, чтобы новые запуски не перезаписывали старые.
-        self.session_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        self.started_at = datetime.now().isoformat()
-        suffix = self.filename.suffix or ".json"
-        self.session_file = self.filename.with_name(
-            f"{self.filename.stem}_{self.session_id}{suffix}"
-        )
+        # Короткий случайный суффикс защищает от совпадений в пределах одной секунды.
+        now = datetime.now()
+        self.started_at = now.isoformat()
+        timestamp = now.strftime("%Y%m%d_%H%M%S")
+
+        # Подбираем id, пока не найдём свободное имя файла:
+        # так даже случайное совпадение не перезапишет чужую трассу.
+        while True:
+            self.session_id = f"{timestamp}_{secrets.token_hex(3)}"
+            self.session_file = self.trace_dir / f"trace_{self.session_id}.json"
+            if not self.session_file.exists():
+                break
+
         self.session_error = None
 
     def save(self):
