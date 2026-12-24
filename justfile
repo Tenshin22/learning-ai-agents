@@ -8,3 +8,6 @@ hv:
 
 new:
    uv run lesson-4/main_2.py
+
+lesson5:
+    uv run lesson-5/main.py
